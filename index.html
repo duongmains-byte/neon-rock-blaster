@@ -2,59 +2,1163 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <title>GRAVITY ZERO – Trọng Lực Đảo Chiều</title>
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Neon Rock Blaster</title>
+  <script src="https://www.youtube.com/game_api/v1"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #000;
+      overscroll-behavior: none;
+      touch-action: none; user-select: none;
+      -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; background: #000; }
+  </style>
 </head>
 <body>
-  <div id="gz-root">
-    <div id="gz-stage">
-      <canvas id="gz-canvas"></canvas>
-      <div id="gz-hud-controls" class="gz-hidden"></div>
-      <div id="gz-ui-layer"></div>
-      <div id="gz-fade" class="gz-fade"></div>
-    </div>
-  </div>
+  <canvas id="gameCanvas"></canvas>
+  <script>
+    'use strict';
 
-  <script src="js/namespace.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/eventbus.js"></script>
-  <script src="js/errors.js"></script>
-  <script src="js/strings.js"></script>
-  <script src="js/save.js"></script>
-  <script src="js/gravity.js"></script>
-  <script src="js/collision.js"></script>
-  <script src="js/physics.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/entities/spikes.js"></script>
-  <script src="js/entities/laser.js"></script>
-  <script src="js/entities/pressure-switch.js"></script>
-  <script src="js/entities/energy-door.js"></script>
-  <script src="js/entities/moving-platform.js"></script>
-  <script src="js/entities/energy-core.js"></script>
-  <script src="js/entities/magnetic-field.js"></script>
-  <script src="js/entities/teleporter.js"></script>
-  <script src="js/entities/gravity-zone.js"></script>
-  <script src="js/entities/crusher.js"></script>
-  <script src="js/entities/checkpoint.js"></script>
-  <script src="js/entities/exit-portal.js"></script>
-  <script src="js/entities/test-beacon.js"></script>
-  <script src="js/player.js"></script>
-  <script src="js/level-validator.js"></script>
-  <script src="js/level.js"></script>
-  <script src="js/input.js"></script>
-  <script src="js/camera.js"></script>
-  <script src="js/sprites.js"></script>
-  <script src="js/animation.js"></script>
-  <script src="js/renderer.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/state.js"></script>
-  <script src="js/game.js"></script>
-  <script src="js/debug.js"></script>
-  <script src="data/chapters.js"></script>
-  <script src="data/levels/ch1.js"></script>
-  <script src="data/levels/m2-showcase.js"></script>
-  <script src="js/main.js"></script>
+    // Hằng số cân bằng game
+    const CONFIG = {
+      SHIP_SIZE: 16, SHIP_RADIUS: 13, SHIP_ROT_SPD: 4.5, SHIP_THRUST: 390,
+      SHIP_MAX_SPD: 460, SHIP_FRICTION: 0.99, START_LIVES: 3, RESPAWN_INVULN: 2.0,
+      BLINK_DIST: 220, BLINK_MAX: 2, BLINK_CD: 15.0, BLINK_INVULN: 0.3,
+      BLINK_GHOSTS: 4, BLINK_GHOST_LIFE: 0.35,
+      HYPER_DELAY: 0.25, HYPER_SAFE_DIST: 120, HYPER_TRIES: 30,
+      HYPER_INVULN: 1.0, HYPER_MAX: 1, HYPER_CD: 10.0,
+      BULLET_SPD: 620, BULLET_LIFE: 1.0, BULLET_R: 3, MAX_BULLETS: 4,
+      FIRE_CD: 0.2, TRIPLE_SPREAD: 0.22,
+      AST_R: { 3: 40, 2: 20, 1: 10 }, AST_SCORE: { 3: 20, 2: 50, 1: 100 },
+      AST_SPD: { 3: 64, 2: 100, 1: 148 }, AST_VMIN: 8, AST_VMAX: 12, AST_SPAWN_DIST: 180,
+      WAVE_START: 4, WAVE_MAX: 10, WAVE_SPD_MULT: 1.05, WAVE_WAIT: 2.0,
+      DROP_CHANCE: 0.10, LIFE_DROP_RATIO: 0.20, PU_R: 13, PU_SPD: 38, PU_LIFE: 8.0,
+      SHIELD_TIME: 5.0, TRIPLE_TIME: 8.0,
+      MAX_PARTICLES: 150, PARTICLE_LIFE: 0.6, BURST_MIN: 12, BURST_MAX: 20,
+      DEATH_PARTICLES: 30, SHAKE_TIME: 0.4, SHAKE_MAG: 10,
+      STAR_COUNT: 75, MAX_DT: 0.05, SAVE_KEY: 'neon_rock_blaster_v1'
+    };
+
+    // Lớp bọc YouTube Playables SDK
+    const hasYT = typeof ytgame !== 'undefined';
+    const inYT = hasYT && Boolean(ytgame.IN_PLAYABLES_ENV);
+    const YTWrapper = {
+      _firstFrameSent: false,
+      _gameReadySent: false,
+      logError() {
+        try { if (inYT && ytgame.health && typeof ytgame.health.logError === 'function') ytgame.health.logError(); } catch (e) {}
+      },
+      firstFrameReady() {
+        if (this._firstFrameSent) return;
+        this._firstFrameSent = true;
+        try {
+          if (hasYT && ytgame.game && typeof ytgame.game.firstFrameReady === 'function') ytgame.game.firstFrameReady();
+        } catch (e) { this.logError(); }
+      },
+      gameReady() {
+        if (this._gameReadySent) return;
+        if (!this._firstFrameSent) this.firstFrameReady();
+        this._gameReadySent = true;
+        try {
+          if (hasYT && ytgame.game && typeof ytgame.game.gameReady === 'function') ytgame.game.gameReady();
+        } catch (e) { this.logError(); }
+      },
+      async loadData() {
+        return (inYT && ytgame.game && typeof ytgame.game.loadData === 'function') ? await ytgame.game.loadData() : '';
+      },
+      async saveData(str) {
+        if (inYT && ytgame.game && typeof ytgame.game.saveData === 'function') await ytgame.game.saveData(str);
+      },
+      async sendScore(val) {
+        if (!Number.isInteger(val) || val <= 0) return;
+        try {
+          if (hasYT && ytgame.engagement && typeof ytgame.engagement.sendScore === 'function') {
+            await ytgame.engagement.sendScore({ value: val });
+          }
+        } catch (e) { if (inYT) this.logError(); }
+      },
+      onPause(cb) {
+        try { if (hasYT && ytgame.system && typeof ytgame.system.onPause === 'function') ytgame.system.onPause(cb); } catch (e) { this.logError(); }
+      },
+      onResume(cb) {
+        try { if (hasYT && ytgame.system && typeof ytgame.system.onResume === 'function') ytgame.system.onResume(cb); } catch (e) { this.logError(); }
+      },
+      isAudioEnabled() {
+        try {
+          if (hasYT && ytgame.system && typeof ytgame.system.isAudioEnabled === 'function') {
+            const v = ytgame.system.isAudioEnabled();
+            return v === undefined ? true : Boolean(v);
+          }
+          return true;
+        } catch (e) { this.logError(); return true; }
+      },
+      onAudioEnabledChange(cb) {
+        try {
+          if (hasYT && ytgame.system && typeof ytgame.system.onAudioEnabledChange === 'function') {
+            ytgame.system.onAudioEnabledChange((enabled) => cb(Boolean(enabled)));
+          }
+        } catch (e) { this.logError(); }
+      }
+    };
+
+    const wrapCoord = (v, m) => (m <= 0 ? 0 : (v < 0 ? ((v % m) + m) % m : (v >= m ? v % m : v)));
+    const clamp = (v, a, b) => (v < a ? a : (v > b ? b : v));
+
+    // Lớp âm thanh Web Audio API
+    class Sound {
+      constructor() {
+        this.ctx = null; this.master = null; this.noiseBuf = null;
+        this.userMuted = false; this.sdkAudio = true; this.paused = false;
+      }
+      isEnabled() { return this.sdkAudio && !this.userMuted; }
+      setSdkAudio(on) {
+        this.sdkAudio = Boolean(on);
+        this.updateGain();
+        if (this.sdkAudio && !this.paused && this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+      toggleMute() {
+        if (!this.sdkAudio) return;
+        this.userMuted = !this.userMuted;
+        this.updateGain();
+        if (this.isEnabled() && !this.paused && this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+      updateGain() {
+        if (this.master && this.ctx) {
+          const t = this.ctx.currentTime;
+          this.master.gain.cancelScheduledValues(t);
+          this.master.gain.setValueAtTime(this.isEnabled() && !this.paused ? 0.55 : 0, t);
+        }
+      }
+      unlock() {
+        try {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            this.ctx = new AC();
+            this.master = this.ctx.createGain();
+            this.master.connect(this.ctx.destination);
+            this.updateGain();
+            const sr = this.ctx.sampleRate, buf = this.ctx.createBuffer(1, sr, sr), d = buf.getChannelData(0);
+            for (let i = 0; i < sr; i++) d[i] = Math.random() * 2 - 1;
+            this.noiseBuf = buf;
+          }
+          if (!this.paused && this.isEnabled() && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        } catch (e) {}
+      }
+      suspend() {
+        this.paused = true;
+        if (this.master && this.ctx) {
+          const t = this.ctx.currentTime;
+          this.master.gain.cancelScheduledValues(t);
+          this.master.gain.setValueAtTime(0, t);
+        }
+        if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+      }
+      resume() {
+        this.paused = false;
+        this.updateGain();
+        if (this.ctx && this.ctx.state === 'suspended' && this.isEnabled()) {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+      canPlay() { return Boolean(this.ctx && this.isEnabled() && !this.paused && this.ctx.state === 'running'); }
+      _osc(type, f1, f2, dur, vol, delay = 0) {
+        if (!this.canPlay()) return;
+        const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(f1, t);
+        if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
+      }
+      _noise(fType, f1, f2, dur, vol) {
+        if (!this.canPlay() || !this.noiseBuf) return;
+        const t = this.ctx.currentTime, s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+        s.buffer = this.noiseBuf; f.type = fType;
+        f.frequency.setValueAtTime(f1, t); f.frequency.exponentialRampToValueAtTime(f2, t + dur);
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        s.connect(f); f.connect(g); g.connect(this.master); s.start(t); s.stop(t + dur);
+      }
+      playShoot() { this._osc('square', 880, 220, 0.1, 0.16); }
+      playBigExplosion() { this._noise('lowpass', 650, 110, 0.4, 0.5); }
+      playSmallExplosion() { this._noise('bandpass', 1400, 480, 0.18, 0.32); }
+      playLoseLife() { this._osc('sawtooth', 400, 50, 0.8, 0.35); }
+      playBlink() { this._osc('sine', 300, 1200, 0.15, 0.28); }
+      playErrorBeep() { this._osc('triangle', 170, 110, 0.09, 0.2); }
+      playHyperspace() {
+        if (!this.canPlay()) return;
+        const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(820, t);
+        o.frequency.exponentialRampToValueAtTime(180, t + 0.15);
+        o.frequency.exponentialRampToValueAtTime(960, t + 0.3);
+        g.gain.setValueAtTime(0.26, t); g.gain.setValueAtTime(0.26, t + 0.22);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+        o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.3);
+      }
+      playPowerUp() {
+        const notes = [523.25, 659.25, 783.99];
+        for (let i = 0; i < 3; i++) this._osc('sine', notes[i], notes[i], 0.08, 0.24, i * 0.07);
+      }
+    }
+
+    // Lớp lưu trữ điểm cao
+    class Storage {
+      constructor() { this.best = 0; this.dataLoaded = false; }
+      async load() {
+        if (inYT) {
+          try {
+            const raw = await YTWrapper.loadData();
+            this.dataLoaded = true;
+            if (raw && typeof raw === 'string' && raw.trim()) {
+              try {
+                const p = JSON.parse(raw);
+                if (p && typeof p.best === 'number' && Number.isFinite(p.best)) this.best = Math.max(0, Math.floor(p.best));
+              } catch (pe) { YTWrapper.logError(); }
+            }
+          } catch (e) { this.dataLoaded = false; this.best = 0; YTWrapper.logError(); }
+        } else {
+          try {
+            const raw = localStorage.getItem(CONFIG.SAVE_KEY);
+            if (raw) {
+              const p = JSON.parse(raw);
+              if (p && typeof p.best === 'number' && Number.isFinite(p.best)) this.best = Math.max(0, Math.floor(p.best));
+            }
+          } catch (e) { this.best = 0; }
+          this.dataLoaded = true;
+        }
+      }
+      async save() {
+        if (!this.dataLoaded) return;
+        const json = JSON.stringify({ best: Math.floor(this.best) });
+        if (inYT) {
+          try { await YTWrapper.saveData(json); } catch (e) { YTWrapper.logError(); }
+        } else {
+          try { localStorage.setItem(CONFIG.SAVE_KEY, json); } catch (e) {}
+        }
+      }
+    }
+
+    // Lớp điều khiển bàn phím, chuột & cảm ứng đa điểm
+    class Input {
+      constructor(canvas, game) {
+        this.canvas = canvas; this.game = game;
+        this.keys = Object.create(null);
+        this.pointers = new Map(); this.ignored = new Set();
+        this.vLeft = false; this.vRight = false; this.vThrust = false;
+        this.vShoot = false; this.vBlink = false; this.vHyper = false;
+        this.mousePointerId = null; this.mouseX = 0; this.mouseY = 0;
+        this.mouseShoot = false; this.mouseThrust = false; this.mouseClickShootQueued = false;
+        this.showKeyHints = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: fine)').matches : true;
+        this.btns = {
+          left: { x: 0, y: 0, r: 32 }, right: { x: 0, y: 0, r: 32 }, thrust: { x: 0, y: 0, r: 32 },
+          shoot: { x: 0, y: 0, r: 32 }, blink: { x: 0, y: 0, r: 32 }, hyper: { x: 0, y: 0, r: 32 },
+          pause: { x: 0, y: 0, r: 19 }, mute: { x: 0, y: 0, r: 19 }
+        };
+        this.hud = { y: 0, r: 15 };
+        this.bind();
+      }
+      updateLayout(w, h) {
+        const r = clamp(Math.round(Math.min(w, h) * 0.068), 32, 44);
+        const m = Math.max(10, Math.round(r * 0.34)), g = Math.max(8, Math.round(r * 0.28));
+        const b = this.btns;
+        b.left.x = m + r; b.left.y = h - m - r; b.left.r = r;
+        b.right.x = m + r * 3 + g; b.right.y = h - m - r; b.right.r = r;
+        b.thrust.x = m + r * 2 + g * 0.5; b.thrust.y = h - m - r * 3 - g; b.thrust.r = r;
+        b.shoot.x = w - m - r; b.shoot.y = h - m - r; b.shoot.r = r;
+        b.blink.x = w - m - r * 3 - g; b.blink.y = h - m - r; b.blink.r = r;
+        b.hyper.x = w - m - r * 2 - g * 0.5; b.hyper.y = h - m - r * 3 - g; b.hyper.r = r;
+        b.pause.x = w - 28; b.pause.y = 30; b.mute.x = w - 74; b.mute.y = 30;
+        const hr = w < 360 ? 11 : (w < 420 ? 13 : (w < 560 ? 15 : 17));
+        const gap = (b.blink.x - r) - (b.right.x + r);
+        this.hud.r = hr;
+        this.hud.y = gap >= hr * 6 + 48 ? h - m - r : b.thrust.y;
+      }
+      bind() {
+        window.addEventListener('keydown', (e) => this.onKeyDown(e));
+        window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+        window.addEventListener('blur', () => this.clearAll());
+        this.canvas.addEventListener('pointerdown', (e) => this.onPtrDown(e));
+        window.addEventListener('pointermove', (e) => this.onPtrMove(e));
+        const up = (e) => this.onPtrUp(e);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
+      clearAll() {
+        for (const k in this.keys) this.keys[k] = false;
+        this.pointers.clear(); this.ignored.clear();
+        this.vLeft = this.vRight = this.vThrust = this.vShoot = this.vBlink = this.vHyper = false;
+        this.mousePointerId = null; this.mouseShoot = false; this.mouseThrust = false; this.mouseClickShootQueued = false;
+      }
+      onKeyDown(e) {
+        if (this.game.sdkPaused || this.game.state === 'loading') return;
+        this.game.sound.unlock(); this.showKeyHints = true;
+        const c = e.code;
+        if (c === 'Space' || c === 'ArrowUp' || c === 'ArrowDown' || c === 'ArrowLeft' || c === 'ArrowRight') e.preventDefault();
+        if (c === 'KeyM' && !e.repeat) { this.game.sound.toggleMute(); return; }
+        if (c === 'KeyP' && !e.repeat) { this.game.togglePause(); return; }
+        if ((c === 'Enter' || e.key === 'Enter') && !e.repeat) { this.game.handleEnter(); return; }
+        if (this.game.state !== 'playing') return;
+        if ((c === 'ShiftLeft' || c === 'ShiftRight' || e.key === 'Shift') && !e.repeat) { this.game.triggerBlink(); return; }
+        if (c === 'KeyX' && !e.repeat) { this.game.triggerHyperspace(); return; }
+        this.keys[c] = true;
+      }
+      _pos(e) {
+        const r = this.canvas.getBoundingClientRect();
+        const sx = r.width > 0 ? this.game.width / r.width : 1;
+        const sy = r.height > 0 ? this.game.height / r.height : 1;
+        return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+      }
+      _hit(x, y, b, tol) { const dx = x - b.x, dy = y - b.y, lim = b.r * tol; return dx * dx + dy * dy <= lim * lim; }
+      _findBtn(x, y) {
+        const list = ['left', 'right', 'thrust', 'shoot', 'blink', 'hyper'];
+        for (let i = 0; i < list.length; i++) if (this._hit(x, y, this.btns[list[i]], 1.15)) return list[i];
+        return null;
+      }
+      onPtrDown(e) {
+        if (this.game.sdkPaused || this.game.state === 'loading') return;
+        this.game.sound.unlock();
+        if (e.pointerType === 'touch') this.showKeyHints = false;
+        else if (e.pointerType === 'mouse') this.showKeyHints = true;
+        const p = this._pos(e), st = this.game.state;
+        const isPrimaryBtn = e.pointerType !== 'mouse' || e.button === 0;
+        if (isPrimaryBtn && this._hit(p.x, p.y, this.btns.mute, 1.3)) {
+          this.game.sound.toggleMute(); this.ignored.add(e.pointerId); return;
+        }
+        if (st === 'menu') {
+          if (!isPrimaryBtn) return;
+          this.ignored.add(e.pointerId); this.game.startGame(); return;
+        }
+        if (st === 'gameover') {
+          if (!isPrimaryBtn) return;
+          if (this.game.overGrace <= 0) { this.ignored.add(e.pointerId); this.game.startGame(); }
+          return;
+        }
+        if (st === 'paused') {
+          if (!isPrimaryBtn) return;
+          this.ignored.add(e.pointerId); this.game.togglePause(); return;
+        }
+        if (st === 'playing') {
+          if (isPrimaryBtn && this._hit(p.x, p.y, this.btns.pause, 1.3)) {
+            this.ignored.add(e.pointerId); this.game.togglePause(); return;
+          }
+          const btn = this._findBtn(p.x, p.y);
+          if (btn !== null && isPrimaryBtn) {
+            this.pointers.set(e.pointerId, btn);
+            if (btn === 'blink') this.game.triggerBlink();
+            else if (btn === 'hyper') this.game.triggerHyperspace();
+            this._sync();
+          } else if (e.pointerType === 'mouse' && btn === null) {
+            this.mousePointerId = e.pointerId;
+            this.mouseX = p.x; this.mouseY = p.y;
+            this.mouseShoot = ((e.buttons & 1) !== 0) || e.button === 0;
+            this.mouseThrust = ((e.buttons & 2) !== 0) || e.button === 2;
+            if (e.button === 0) this.mouseClickShootQueued = true;
+          }
+        }
+      }
+      onPtrMove(e) {
+        if (this.game.sdkPaused || this.ignored.has(e.pointerId) || this.game.state !== 'playing') return;
+        if (this.mousePointerId === e.pointerId) {
+          const p = this._pos(e);
+          this.mouseX = p.x; this.mouseY = p.y;
+          this.mouseShoot = (e.buttons & 1) !== 0;
+          this.mouseThrust = (e.buttons & 2) !== 0;
+          if (!this.mouseShoot && !this.mouseThrust) this.mousePointerId = null;
+          return;
+        }
+        if (!this.pointers.has(e.pointerId)) return;
+        const p = this._pos(e);
+        this.pointers.set(e.pointerId, this._findBtn(p.x, p.y));
+        this._sync();
+      }
+      onPtrUp(e) {
+        this.game.sound.unlock();
+        this.ignored.delete(e.pointerId);
+        if (this.mousePointerId === e.pointerId) {
+          const p = this._pos(e);
+          this.mouseX = p.x; this.mouseY = p.y;
+          this.mouseShoot = (e.buttons & 1) !== 0;
+          this.mouseThrust = (e.buttons & 2) !== 0;
+          if (!this.mouseShoot && !this.mouseThrust) this.mousePointerId = null;
+        }
+        if (this.pointers.delete(e.pointerId)) this._sync();
+      }
+      _sync() {
+        this.vLeft = this.vRight = this.vThrust = this.vShoot = this.vBlink = this.vHyper = false;
+        this.pointers.forEach((b) => {
+          if (b === 'left') this.vLeft = true; else if (b === 'right') this.vRight = true;
+          else if (b === 'thrust') this.vThrust = true; else if (b === 'shoot') this.vShoot = true;
+          else if (b === 'blink') this.vBlink = true; else if (b === 'hyper') this.vHyper = true;
+        });
+      }
+      isMouseAiming() { return this.mousePointerId !== null; }
+      isLeft() { return Boolean(this.keys.ArrowLeft || this.keys.KeyA || this.vLeft); }
+      isRight() { return Boolean(this.keys.ArrowRight || this.keys.KeyD || this.vRight); }
+      isThrust() { return Boolean(this.keys.ArrowUp || this.keys.KeyW || this.vThrust || this.mouseThrust); }
+      isShoot() { return Boolean(this.keys.Space || this.vShoot || this.mouseShoot || this.mouseClickShootQueued); }
+    }
+
+    // Lớp con tàu
+    class Ship {
+      constructor() { this.reset(0, 0); }
+      reset(x, y) {
+        this.x = x; this.y = y; this.vx = 0; this.vy = 0; this.angle = -Math.PI * 0.5;
+        this.radius = CONFIG.SHIP_RADIUS; this.thrusting = false;
+        this.invuln = 0; this.shield = 0; this.triple = 0; this.fireCd = 0;
+        this.blinkCharges = CONFIG.BLINK_MAX; this.blinkTimer = 0;
+        this.hyperCharges = CONFIG.HYPER_MAX; this.hyperTimer = 0;
+        this.isHyper = false; this.hyperDelay = 0;
+      }
+      respawn(x, y) {
+        this.x = x; this.y = y; this.vx = 0; this.vy = 0; this.angle = -Math.PI * 0.5;
+        this.thrusting = false; this.invuln = CONFIG.RESPAWN_INVULN;
+        this.isHyper = false; this.hyperDelay = 0;
+      }
+      isProtected() { return this.invuln > 0 || this.shield > 0; }
+      updateCooldowns(dt) {
+        if (this.blinkCharges < CONFIG.BLINK_MAX) {
+          this.blinkTimer += dt;
+          if (this.blinkTimer >= CONFIG.BLINK_CD) {
+            this.blinkTimer -= CONFIG.BLINK_CD;
+            this.blinkCharges++;
+            if (this.blinkCharges >= CONFIG.BLINK_MAX) this.blinkTimer = 0;
+          }
+        }
+        if (this.hyperCharges < CONFIG.HYPER_MAX) {
+          this.hyperTimer += dt;
+          if (this.hyperTimer >= CONFIG.HYPER_CD) {
+            this.hyperTimer = 0; this.hyperCharges = CONFIG.HYPER_MAX;
+          }
+        }
+      }
+      update(dt, input, w, h) {
+        if (this.fireCd > 0) this.fireCd = Math.max(0, this.fireCd - dt);
+        if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
+        if (this.shield > 0) this.shield = Math.max(0, this.shield - dt);
+        if (this.triple > 0) this.triple = Math.max(0, this.triple - dt);
+        this.updateCooldowns(dt);
+        if (this.isHyper) { this.thrusting = false; return; }
+        if (input.isLeft()) this.angle -= CONFIG.SHIP_ROT_SPD * dt;
+        else if (input.isRight()) this.angle += CONFIG.SHIP_ROT_SPD * dt;
+        else if (input.isMouseAiming()) {
+          const dx = input.mouseX - this.x, dy = input.mouseY - this.y;
+          if (dx * dx + dy * dy > 16) {
+            const target = Math.atan2(dy, dx);
+            const diff = Math.atan2(Math.sin(target - this.angle), Math.cos(target - this.angle));
+            const step = CONFIG.SHIP_ROT_SPD * dt;
+            if (Math.abs(diff) <= step) this.angle = target;
+            else this.angle += Math.sign(diff) * step;
+          }
+        }
+        this.thrusting = input.isThrust();
+        if (this.thrusting) {
+          this.vx += Math.cos(this.angle) * CONFIG.SHIP_THRUST * dt;
+          this.vy += Math.sin(this.angle) * CONFIG.SHIP_THRUST * dt;
+          const sp2 = this.vx * this.vx + this.vy * this.vy;
+          if (sp2 > CONFIG.SHIP_MAX_SPD * CONFIG.SHIP_MAX_SPD) {
+            const k = CONFIG.SHIP_MAX_SPD / Math.sqrt(sp2);
+            this.vx *= k; this.vy *= k;
+          }
+        }
+        const damp = Math.pow(CONFIG.SHIP_FRICTION, dt * 60);
+        this.vx *= damp; this.vy *= damp;
+        this.x = wrapCoord(this.x + this.vx * dt, w);
+        this.y = wrapCoord(this.y + this.vy * dt, h);
+      }
+      static drawTri(ctx, x, y, angle, sz, color, alpha, blur) {
+        ctx.save();
+        ctx.translate(x, y); ctx.rotate(angle); ctx.globalAlpha = alpha;
+        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.shadowColor = color; ctx.shadowBlur = blur;
+        ctx.beginPath();
+        ctx.moveTo(sz * 1.2, 0); ctx.lineTo(-sz * 0.85, -sz * 0.78);
+        ctx.lineTo(-sz * 0.45, 0); ctx.lineTo(-sz * 0.85, sz * 0.78);
+        ctx.closePath(); ctx.stroke();
+        ctx.shadowBlur = 0; ctx.restore();
+      }
+      draw(ctx, t) {
+        if (this.isHyper) return;
+        const alpha = (this.invuln > 0 && this.shield <= 0) ? (Math.floor(t * 16) % 2 === 0 ? 1 : 0.25) : 1;
+        if (this.thrusting) {
+          ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.angle); ctx.globalAlpha = alpha;
+          const fl = CONFIG.SHIP_SIZE * (0.95 + Math.random() * 0.65);
+          ctx.strokeStyle = '#ffaa00'; ctx.lineWidth = 2; ctx.shadowColor = '#ff8800'; ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.moveTo(-CONFIG.SHIP_SIZE * 0.55, -CONFIG.SHIP_SIZE * 0.32);
+          ctx.lineTo(-CONFIG.SHIP_SIZE * 0.55 - fl, 0);
+          ctx.lineTo(-CONFIG.SHIP_SIZE * 0.55, CONFIG.SHIP_SIZE * 0.32);
+          ctx.stroke(); ctx.shadowBlur = 0; ctx.restore();
+        }
+        Ship.drawTri(ctx, this.x, this.y, this.angle, CONFIG.SHIP_SIZE, '#00f5ff', alpha, 14);
+        if (this.shield > 0) {
+          ctx.save();
+          ctx.globalAlpha = this.shield < 1.5 ? (Math.floor(t * 12) % 2 === 0 ? 0.9 : 0.35) : 0.85;
+          ctx.strokeStyle = '#2998ff'; ctx.lineWidth = 2.2; ctx.shadowColor = '#2998ff'; ctx.shadowBlur = 14;
+          ctx.beginPath(); ctx.arc(this.x, this.y, CONFIG.SHIP_SIZE + 9, 0, Math.PI * 2); ctx.stroke();
+          ctx.shadowBlur = 0; ctx.restore();
+        }
+      }
+    }
+
+    // Lớp đạn
+    class Bullet {
+      constructor() { this.active = false; this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.life = 0; this.color = '#ffea00'; }
+      spawn(x, y, vx, vy, color) { this.active = true; this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.life = CONFIG.BULLET_LIFE; this.color = color; }
+      update(dt, w, h) {
+        if (!this.active) return;
+        this.x = wrapCoord(this.x + this.vx * dt, w);
+        this.y = wrapCoord(this.y + this.vy * dt, h);
+        if ((this.life -= dt) <= 0) this.active = false;
+      }
+      draw(ctx) {
+        if (!this.active) return;
+        ctx.save(); ctx.fillStyle = this.color; ctx.shadowColor = this.color; ctx.shadowBlur = 10;
+        ctx.beginPath(); ctx.arc(this.x, this.y, CONFIG.BULLET_R, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0; ctx.restore();
+      }
+    }
+
+    // Lớp thiên thạch
+    class Asteroid {
+      constructor(x, y, vx, vy, size) {
+        this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.size = size;
+        this.radius = CONFIG.AST_R[size]; this.score = CONFIG.AST_SCORE[size];
+        this.angle = Math.random() * Math.PI * 2;
+        this.rotSpd = (Math.random() * 2 - 1) * (size === 3 ? 0.7 : size === 2 ? 1.1 : 1.6);
+        this.color = Math.random() < 0.5 ? '#b829ff' : '#ff2a95';
+        const n = CONFIG.AST_VMIN + Math.floor(Math.random() * (CONFIG.AST_VMAX - CONFIG.AST_VMIN + 1));
+        this.pts = [];
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2, r = this.radius * (0.74 + Math.random() * 0.42);
+          this.pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+        }
+      }
+      update(dt, w, h) {
+        this.x = wrapCoord(this.x + this.vx * dt, w);
+        this.y = wrapCoord(this.y + this.vy * dt, h);
+        this.angle += this.rotSpd * dt;
+      }
+      draw(ctx) {
+        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.angle);
+        ctx.strokeStyle = this.color; ctx.lineWidth = 2; ctx.shadowColor = this.color; ctx.shadowBlur = 10;
+        ctx.beginPath(); ctx.moveTo(this.pts[0].x, this.pts[0].y);
+        for (let i = 1; i < this.pts.length; i++) ctx.lineTo(this.pts[i].x, this.pts[i].y);
+        ctx.closePath(); ctx.stroke(); ctx.shadowBlur = 0; ctx.restore();
+      }
+    }
+
+    // Lớp hạt hiệu ứng (Object Pool giới hạn ~150 hạt)
+    class Particle {
+      constructor() { this.active = false; this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.life = 0; this.maxLife = 0.6; this.color = '#fff'; this.sz = 2; }
+      spawn(x, y, vx, vy, color, sz, life) {
+        this.active = true; this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+        this.color = color; this.sz = sz; this.maxLife = life; this.life = life;
+      }
+      update(dt) {
+        if (!this.active) return;
+        this.x += this.vx * dt; this.y += this.vy * dt; this.vx *= 0.98; this.vy *= 0.98;
+        if ((this.life -= dt) <= 0) this.active = false;
+      }
+      draw(ctx) {
+        if (!this.active) return;
+        ctx.save(); ctx.globalAlpha = clamp(this.life / this.maxLife, 0, 1);
+        ctx.fillStyle = this.color; ctx.shadowColor = this.color; ctx.shadowBlur = 6;
+        ctx.beginPath(); ctx.arc(this.x, this.y, this.sz, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0; ctx.restore();
+      }
+    }
+
+    // Lớp vật phẩm
+    class PowerUp {
+      constructor(x, y, type) {
+        this.x = x; this.y = y; this.type = type; this.radius = CONFIG.PU_R; this.life = CONFIG.PU_LIFE;
+        const a = Math.random() * Math.PI * 2;
+        this.vx = Math.cos(a) * CONFIG.PU_SPD; this.vy = Math.sin(a) * CONFIG.PU_SPD;
+        this.color = type === 'shield' ? '#2998ff' : (type === 'triple' ? '#ff8c00' : '#00ff66');
+        this.label = type === 'shield' ? 'S' : (type === 'triple' ? '3' : '+1');
+      }
+      update(dt, w, h) {
+        this.x = wrapCoord(this.x + this.vx * dt, w);
+        this.y = wrapCoord(this.y + this.vy * dt, h);
+        return (this.life -= dt) > 0;
+      }
+      draw(ctx, t) {
+        ctx.save();
+        ctx.globalAlpha = this.life < 2 ? (Math.floor(t * 10) % 2 === 0 ? 0.95 : 0.28) : 1;
+        ctx.strokeStyle = this.color; ctx.fillStyle = this.color; ctx.lineWidth = 2;
+        ctx.shadowColor = this.color; ctx.shadowBlur = 12;
+        ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.stroke();
+        ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(this.label, this.x, this.y + 1);
+        ctx.shadowBlur = 0; ctx.restore();
+      }
+    }
+
+    // Quản lý trạng thái và vòng lặp game
+    class Game {
+      constructor(canvas) {
+        this.canvas = canvas; this.ctx = canvas.getContext('2d', { alpha: false });
+        this.width = 800; this.height = 600;
+        this.sound = new Sound(); this.storage = new Storage();
+        this.input = new Input(canvas, this); this.ship = new Ship();
+        this.state = 'loading'; // loading | menu | playing | paused | gameover
+        this.sdkPaused = false;
+        this.score = 0; this.lives = CONFIG.START_LIVES; this.wave = 1;
+        this.waveSpdMult = 1; this.waveWait = 0; this.waveBanner = 0;
+        this.shake = 0; this.overGrace = 0; this.newRecord = false;
+        this.elapsed = 0; this.lastTime = 0; this.rafId = null;
+
+        this.bullets = Array.from({ length: CONFIG.MAX_BULLETS * 3 }, () => new Bullet());
+        this.particles = Array.from({ length: CONFIG.MAX_PARTICLES }, () => new Particle());
+        this.ghosts = Array.from({ length: 16 }, () => ({ active: false, x: 0, y: 0, angle: 0, life: 0, maxLife: 0.35 }));
+        this.rings = Array.from({ length: 16 }, () => ({ active: false, x: 0, y: 0, sr: 0, er: 0, color: '#00f5ff', life: 0, maxLife: 0.3 }));
+        this.asteroids = []; this.powerups = [];
+        this.stars = Array.from({ length: CONFIG.STAR_COUNT }, () => ({
+          rx: Math.random(), ry: Math.random(), sz: Math.random() < 0.8 ? 1.2 : 1.8,
+          a: 0.12 + Math.random() * 0.24, sp: 1.2 + Math.random() * 2.4, ph: Math.random() * Math.PI * 2
+        }));
+        this._loop = (now) => this.loop(now);
+        window.addEventListener('resize', () => this.resize());
+        window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
+        document.addEventListener('visibilitychange', () => {
+          if (inYT) return;
+          if (document.hidden) {
+            this.sound.suspend();
+            this.input.clearAll();
+          } else {
+            this.lastTime = performance.now();
+            if (!this.sdkPaused) this.sound.resume();
+          }
+        });
+      }
+
+      resize() {
+        const cw = document.documentElement.clientWidth || window.innerWidth || 800;
+        const ch = document.documentElement.clientHeight || window.innerHeight || 600;
+        const w = Math.max(260, cw), h = Math.max(260, ch);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.width = w; this.height = h;
+        this.canvas.width = Math.floor(w * dpr); this.canvas.height = Math.floor(h * dpr);
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.input.updateLayout(w, h);
+        this.ship.x = wrapCoord(this.ship.x, w); this.ship.y = wrapCoord(this.ship.y, h);
+        for (let i = 0; i < this.asteroids.length; i++) { this.asteroids[i].x = wrapCoord(this.asteroids[i].x, w); this.asteroids[i].y = wrapCoord(this.asteroids[i].y, h); }
+        for (let i = 0; i < this.powerups.length; i++) { this.powerups[i].x = wrapCoord(this.powerups[i].x, w); this.powerups[i].y = wrapCoord(this.powerups[i].y, h); }
+        if (this.sdkPaused && this.state !== 'loading') this.render();
+      }
+
+      startLoop() { if (!this.sdkPaused && this.rafId === null) { this.lastTime = performance.now(); this.rafId = requestAnimationFrame(this._loop); } }
+      stopLoop() { if (this.rafId !== null) { cancelAnimationFrame(this.rafId); this.rafId = null; } }
+      loop(now) {
+        if (this.sdkPaused) { this.rafId = null; return; }
+        let dt = (now - this.lastTime) * 0.001; this.lastTime = now;
+        if (dt < 0) dt = 0; else if (dt > CONFIG.MAX_DT) dt = CONFIG.MAX_DT;
+        this.update(dt); this.render();
+        if (!this.sdkPaused) this.rafId = requestAnimationFrame(this._loop);
+      }
+
+      handleSdkPause() {
+        const wasPaused = this.sdkPaused;
+        this.sdkPaused = true;
+        this.stopLoop();
+        this.sound.suspend();
+        this.input.clearAll();
+        if (!wasPaused) {
+          const curScore = Math.floor(this.score);
+          if (curScore > this.storage.best) {
+            this.storage.best = curScore;
+            this.newRecord = true;
+            this.storage.save();
+            YTWrapper.sendScore(this.storage.best);
+          }
+        }
+      }
+      handleSdkResume() {
+        this.sdkPaused = false;
+        this.input.clearAll();
+        this.lastTime = performance.now();
+        this.sound.resume();
+        if (this.state !== 'loading') {
+          this.render();
+          this.startLoop();
+        }
+      }
+      togglePause() {
+        if (this.sdkPaused) return;
+        if (this.state === 'playing') { this.state = 'paused'; this.input.clearAll(); }
+        else if (this.state === 'paused') { this.state = 'playing'; this.input.clearAll(); this.lastTime = performance.now(); }
+      }
+      handleEnter() {
+        if (this.sdkPaused) return;
+        if (this.state === 'menu' || (this.state === 'gameover' && this.overGrace <= 0)) this.startGame();
+      }
+
+      startGame() {
+        if (this.sdkPaused) return;
+        this.state = 'playing'; this.score = 0; this.lives = CONFIG.START_LIVES; this.wave = 1;
+        this.waveSpdMult = 1; this.waveWait = 0; this.waveBanner = 1.6;
+        this.shake = 0; this.overGrace = 0; this.newRecord = false;
+        this.input.clearAll();
+        this.ship.reset(this.width * 0.5, this.height * 0.5);
+        for (const b of this.bullets) b.active = false;
+        for (const p of this.particles) p.active = false;
+        for (const g of this.ghosts) g.active = false;
+        for (const r of this.rings) r.active = false;
+        this.asteroids.length = 0; this.powerups.length = 0;
+        this.spawnWave(1);
+      }
+
+      spawnWave(num) {
+        const cnt = Math.min(CONFIG.WAVE_MAX, CONFIG.WAVE_START + num - 1);
+        this.waveSpdMult = Math.pow(CONFIG.WAVE_SPD_MULT, num - 1);
+        const w = this.width, h = this.height, minD2 = CONFIG.AST_SPAWN_DIST * CONFIG.AST_SPAWN_DIST;
+        for (let i = 0; i < cnt; i++) {
+          let sx = 0, sy = 0;
+          for (let k = 0; k < 25; k++) {
+            const e = Math.floor(Math.random() * 4);
+            if (e === 0) { sx = Math.random() * w; sy = 2; }
+            else if (e === 1) { sx = w - 2; sy = Math.random() * h; }
+            else if (e === 2) { sx = Math.random() * w; sy = h - 2; }
+            else { sx = 2; sy = Math.random() * h; }
+            const dx = sx - this.ship.x, dy = sy - this.ship.y;
+            if (dx * dx + dy * dy >= minD2) break;
+          }
+          const tx = w * (0.2 + Math.random() * 0.6), ty = h * (0.2 + Math.random() * 0.6);
+          const ang = Math.atan2(ty - sy, tx - sx) + (Math.random() - 0.5) * 0.7;
+          const spd = CONFIG.AST_SPD[3] * this.waveSpdMult * (0.85 + Math.random() * 0.3);
+          this.asteroids.push(new Asteroid(sx, sy, Math.cos(ang) * spd, Math.sin(ang) * spd, 3));
+        }
+      }
+
+      burst(x, y, color, count, spdMax) {
+        let n = 0;
+        for (let i = 0; i < this.particles.length && n < count; i++) {
+          if (!this.particles[i].active) {
+            const a = Math.random() * Math.PI * 2, sp = 35 + Math.random() * spdMax;
+            this.particles[i].spawn(x, y, Math.cos(a) * sp, Math.sin(a) * sp, color, 1.6 + Math.random() * 1.8, CONFIG.PARTICLE_LIFE);
+            n++;
+          }
+        }
+      }
+      addGhost(x, y, angle) {
+        for (const g of this.ghosts) if (!g.active) { g.active = true; g.x = x; g.y = y; g.angle = angle; g.life = g.maxLife = CONFIG.BLINK_GHOST_LIFE; return; }
+      }
+      addRing(x, y, sr, er, color, life) {
+        for (const r of this.rings) if (!r.active) { r.active = true; r.x = x; r.y = y; r.sr = sr; r.er = er; r.color = color; r.life = r.maxLife = life; return; }
+      }
+
+      triggerBlink() {
+        if (this.state !== 'playing' || this.sdkPaused || this.ship.isHyper) return;
+        if (this.ship.blinkCharges <= 0) { this.sound.playErrorBeep(); return; }
+        const ox = this.ship.x, oy = this.ship.y, ang = this.ship.angle, ca = Math.cos(ang), sa = Math.sin(ang);
+        this.ship.blinkCharges--;
+        for (let i = 0; i < CONFIG.BLINK_GHOSTS; i++) {
+          const t = (i + 0.5) / (CONFIG.BLINK_GHOSTS + 0.5);
+          this.addGhost(wrapCoord(ox + ca * CONFIG.BLINK_DIST * t, this.width), wrapCoord(oy + sa * CONFIG.BLINK_DIST * t, this.height), ang);
+        }
+        const nx = wrapCoord(ox + ca * CONFIG.BLINK_DIST, this.width), ny = wrapCoord(oy + sa * CONFIG.BLINK_DIST, this.height);
+        this.ship.x = nx; this.ship.y = ny;
+        this.ship.invuln = Math.max(this.ship.invuln, CONFIG.BLINK_INVULN);
+        this.addRing(ox, oy, 8, 28, '#00f5ff', 0.28);
+        this.addRing(nx, ny, 26, 10, '#00f5ff', 0.28);
+        this.sound.playBlink();
+      }
+
+      triggerHyperspace() {
+        if (this.state !== 'playing' || this.sdkPaused || this.ship.isHyper) return;
+        if (this.ship.hyperCharges <= 0) { this.sound.playErrorBeep(); return; }
+        this.ship.hyperCharges = 0; this.ship.hyperTimer = 0;
+        this.ship.isHyper = true; this.ship.hyperDelay = CONFIG.HYPER_DELAY;
+        this.addRing(this.ship.x, this.ship.y, 34, 3, '#c84bff', CONFIG.HYPER_DELAY);
+        this.sound.playHyperspace();
+      }
+
+      findSafeSpot() {
+        const pad = 28, sx = Math.max(1, this.width - pad * 2), sy = Math.max(1, this.height - pad * 2);
+        let bx = this.width * 0.5, by = this.height * 0.5, bestD = -1;
+        for (let i = 0; i < CONFIG.HYPER_TRIES; i++) {
+          const cx = pad + Math.random() * sx, cy = pad + Math.random() * sy;
+          let near = Infinity;
+          for (let j = 0; j < this.asteroids.length; j++) {
+            const a = this.asteroids[j], d = Math.hypot(cx - a.x, cy - a.y);
+            if (d < near) near = d;
+          }
+          if (near >= CONFIG.HYPER_SAFE_DIST) return { x: cx, y: cy };
+          if (near > bestD) { bestD = near; bx = cx; by = cy; }
+        }
+        return { x: bx, y: by };
+      }
+
+      tryShoot() {
+        if (this.ship.isHyper || this.ship.fireCd > 0) return;
+        let active = 0;
+        for (let i = 0; i < this.bullets.length; i++) if (this.bullets[i].active) active++;
+        if (this.ship.triple > 0) {
+          if (active + 3 > CONFIG.MAX_BULLETS * 3) return;
+          const a = this.ship.angle;
+          this._spawnBullet(a, '#ff8c00');
+          this._spawnBullet(a - CONFIG.TRIPLE_SPREAD, '#ff8c00');
+          this._spawnBullet(a + CONFIG.TRIPLE_SPREAD, '#ff8c00');
+        } else {
+          if (active >= CONFIG.MAX_BULLETS) return;
+          this._spawnBullet(this.ship.angle, '#ffea00');
+        }
+        this.ship.fireCd = CONFIG.FIRE_CD; this.sound.playShoot();
+      }
+      _spawnBullet(ang, color) {
+        const bx = wrapCoord(this.ship.x + Math.cos(ang) * (CONFIG.SHIP_SIZE + 2), this.width);
+        const by = wrapCoord(this.ship.y + Math.sin(ang) * (CONFIG.SHIP_SIZE + 2), this.height);
+        for (const b of this.bullets) if (!b.active) { b.spawn(bx, by, Math.cos(ang) * CONFIG.BULLET_SPD, Math.sin(ang) * CONFIG.BULLET_SPD, color); return; }
+      }
+
+      update(dt) {
+        this.elapsed += dt;
+        if (this.state === 'menu' || this.state === 'paused' || this.state === 'loading') return;
+        for (const p of this.particles) p.update(dt);
+        for (const g of this.ghosts) if (g.active && (g.life -= dt) <= 0) g.active = false;
+        for (const r of this.rings) if (r.active && (r.life -= dt) <= 0) r.active = false;
+        if (this.shake > 0) this.shake = Math.max(0, this.shake - dt);
+
+        if (this.state === 'gameover') {
+          if (this.overGrace > 0) this.overGrace = Math.max(0, this.overGrace - dt);
+          for (const a of this.asteroids) a.update(dt, this.width, this.height);
+          return;
+        }
+
+        if (this.waveBanner > 0) this.waveBanner = Math.max(0, this.waveBanner - dt);
+        this.ship.update(dt, this.input, this.width, this.height);
+        if (this.ship.isHyper && (this.ship.hyperDelay -= dt) <= 0) {
+          this.ship.isHyper = false; this.ship.hyperDelay = 0;
+          const sp = this.findSafeSpot();
+          this.ship.x = sp.x; this.ship.y = sp.y; this.ship.vx = 0; this.ship.vy = 0;
+          this.ship.invuln = Math.max(this.ship.invuln, CONFIG.HYPER_INVULN);
+          this.addRing(sp.x, sp.y, 4, 42, '#c84bff', 0.35);
+        }
+        if (this.input.isShoot()) {
+          this.tryShoot();
+          this.input.mouseClickShootQueued = false;
+        }
+        for (const b of this.bullets) b.update(dt, this.width, this.height);
+        for (const a of this.asteroids) a.update(dt, this.width, this.height);
+        for (let i = this.powerups.length - 1; i >= 0; i--) {
+          if (!this.powerups[i].update(dt, this.width, this.height)) this.powerups.splice(i, 1);
+        }
+
+        const kids = [];
+        for (let i = 0; i < this.bullets.length; i++) {
+          const b = this.bullets[i];
+          if (!b.active) continue;
+          for (let j = this.asteroids.length - 1; j >= 0; j--) {
+            const a = this.asteroids[j], dx = b.x - a.x, dy = b.y - a.y, hr = CONFIG.BULLET_R + a.radius;
+            if (dx * dx + dy * dy <= hr * hr) { b.active = false; this.hitAsteroid(j, kids); break; }
+          }
+        }
+        for (let i = 0; i < kids.length; i++) this.asteroids.push(kids[i]);
+
+        if (!this.ship.isHyper) {
+          for (let i = this.powerups.length - 1; i >= 0; i--) {
+            const pu = this.powerups[i], dx = this.ship.x - pu.x, dy = this.ship.y - pu.y, hr = this.ship.radius + pu.radius;
+            if (dx * dx + dy * dy <= hr * hr) {
+              this.sound.playPowerUp(); this.burst(pu.x, pu.y, pu.color, 14, 150);
+              if (pu.type === 'shield') this.ship.shield = CONFIG.SHIELD_TIME;
+              else if (pu.type === 'triple') this.ship.triple = CONFIG.TRIPLE_TIME;
+              else this.lives++;
+              this.powerups.splice(i, 1);
+            }
+          }
+          if (!this.ship.isProtected()) {
+            for (let i = 0; i < this.asteroids.length; i++) {
+              const a = this.asteroids[i], dx = this.ship.x - a.x, dy = this.ship.y - a.y, hr = this.ship.radius + a.radius;
+              if (dx * dx + dy * dy <= hr * hr) { this.onShipHit(); break; }
+            }
+          }
+        }
+
+        if (this.asteroids.length === 0) {
+          if (this.waveWait <= 0) { this.wave++; this.waveWait = CONFIG.WAVE_WAIT; }
+          else if ((this.waveWait -= dt) <= 0) { this.waveWait = 0; this.spawnWave(this.wave); }
+        }
+      }
+
+      hitAsteroid(idx, kids) {
+        const a = this.asteroids[idx];
+        this.asteroids.splice(idx, 1);
+        this.score = (this.score + a.score) | 0;
+        const n = CONFIG.BURST_MIN + Math.floor(Math.random() * (CONFIG.BURST_MAX - CONFIG.BURST_MIN + 1));
+        this.burst(a.x, a.y, a.color, n, 180);
+        if (a.size === 3) this.sound.playBigExplosion(); else this.sound.playSmallExplosion();
+
+        if (a.size > 1) {
+          const cs = a.size - 1, base = Math.atan2(a.vy, a.vx), bSpd = CONFIG.AST_SPD[cs] * this.waveSpdMult;
+          const a1 = base + 0.4 + Math.random() * 0.6, a2 = base - 0.4 - Math.random() * 0.6;
+          const s1 = bSpd * (0.85 + Math.random() * 0.3), s2 = bSpd * (0.85 + Math.random() * 0.3);
+          kids.push(new Asteroid(wrapCoord(a.x + Math.cos(a1) * 6, this.width), wrapCoord(a.y + Math.sin(a1) * 6, this.height), Math.cos(a1) * s1, Math.sin(a1) * s1, cs));
+          kids.push(new Asteroid(wrapCoord(a.x + Math.cos(a2) * 6, this.width), wrapCoord(a.y + Math.sin(a2) * 6, this.height), Math.cos(a2) * s2, Math.sin(a2) * s2, cs));
+        } else if (Math.random() < CONFIG.DROP_CHANCE) {
+          const r = Math.random();
+          const type = r < CONFIG.LIFE_DROP_RATIO ? 'life' : (r < CONFIG.LIFE_DROP_RATIO + (1 - CONFIG.LIFE_DROP_RATIO) * 0.5 ? 'shield' : 'triple');
+          this.powerups.push(new PowerUp(a.x, a.y, type));
+        }
+      }
+
+      onShipHit() {
+        this.lives--; this.sound.playLoseLife(); this.shake = CONFIG.SHAKE_TIME;
+        this.burst(this.ship.x, this.ship.y, '#00f5ff', CONFIG.DEATH_PARTICLES, 240);
+        if (this.lives <= 0) { this.lives = 0; this.handleGameOver(); }
+        else this.ship.respawn(this.width * 0.5, this.height * 0.5);
+      }
+
+      async handleGameOver() {
+        if (this.state === 'gameover') return;
+        this.state = 'gameover'; this.overGrace = 0.45; this.input.clearAll();
+        const finalScore = Math.floor(this.score);
+        if (finalScore > this.storage.best) {
+          this.storage.best = finalScore;
+          this.newRecord = true;
+          await this.storage.save();
+        }
+        if (finalScore > 0 && this.storage.best > 0) {
+          await YTWrapper.sendScore(this.storage.best);
+        }
+      }
+
+      _txt(ctx, txt, x, y, font, color, blur = 0, align = 'center', maxW) {
+        ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+        ctx.shadowColor = color; ctx.shadowBlur = blur;
+        if (maxW) ctx.fillText(txt, x, y, maxW); else ctx.fillText(txt, x, y);
+        ctx.shadowBlur = 0;
+      }
+
+      render() {
+        const ctx = this.ctx, w = this.width, h = this.height;
+        ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, w, h);
+
+        ctx.fillStyle = '#ffffff';
+        for (let i = 0; i < this.stars.length; i++) {
+          const s = this.stars[i];
+          ctx.globalAlpha = s.a * (0.55 + 0.45 * Math.sin(this.elapsed * s.sp + s.ph));
+          ctx.fillRect(s.rx * w, s.ry * h, s.sz, s.sz);
+        }
+        ctx.globalAlpha = 1;
+
+        if (this.state === 'loading') {
+          const ts = clamp(Math.round(Math.min(w * 0.075, h * 0.09)), 24, 52);
+          ctx.save();
+          this._txt(ctx, 'NEON ROCK BLASTER', w * 0.5, h * 0.44, 'bold ' + ts + 'px sans-serif', '#00f5ff', 18, 'center', w - 32);
+          this._txt(ctx, 'Đang khởi tạo...', w * 0.5, h * 0.55, '16px sans-serif', '#b829ff', 0, 'center', w - 32);
+          ctx.restore(); return;
+        }
+
+        if (this.state === 'menu') {
+          this.drawMenu(ctx, w, h); this.drawMuteBtn(ctx); return;
+        }
+
+        ctx.save();
+        if (this.shake > 0) {
+          const m = CONFIG.SHAKE_MAG * (this.shake / CONFIG.SHAKE_TIME);
+          ctx.translate((Math.random() * 2 - 1) * m, (Math.random() * 2 - 1) * m);
+        }
+        for (const r of this.rings) {
+          if (!r.active) continue;
+          const p = 1 - clamp(r.life / r.maxLife, 0, 1);
+          ctx.save(); ctx.globalAlpha = 1 - p; ctx.strokeStyle = r.color; ctx.lineWidth = 2.2;
+          ctx.shadowColor = r.color; ctx.shadowBlur = 12;
+          ctx.beginPath(); ctx.arc(r.x, r.y, Math.max(1, r.sr + (r.er - r.sr) * p), 0, Math.PI * 2); ctx.stroke();
+          ctx.shadowBlur = 0; ctx.restore();
+        }
+        for (const g of this.ghosts) {
+          if (g.active) Ship.drawTri(ctx, g.x, g.y, g.angle, CONFIG.SHIP_SIZE, '#00f5ff', clamp(g.life / g.maxLife, 0, 1) * 0.6, 8);
+        }
+        for (const pu of this.powerups) pu.draw(ctx, this.elapsed);
+        for (const a of this.asteroids) a.draw(ctx);
+        for (const b of this.bullets) b.draw(ctx);
+        for (const pt of this.particles) pt.draw(ctx);
+        if (this.state !== 'gameover') this.ship.draw(ctx, this.elapsed);
+        ctx.restore();
+
+        if (this.state === 'playing' && (this.waveWait > 0 || this.waveBanner > 0)) {
+          ctx.save();
+          ctx.globalAlpha = this.waveWait > 0 ? 1 : clamp(this.waveBanner / 0.6, 0, 1);
+          const ws = clamp(Math.round(Math.min(w, h) * 0.08), 26, 46);
+          this._txt(ctx, 'Đợt ' + this.wave, w * 0.5, h * 0.36, 'bold ' + ws + 'px sans-serif', '#00f5ff', 16, 'center', w - 40);
+          ctx.restore();
+        }
+
+        this.drawHUD(ctx, w);
+        if (this.state === 'playing') { this.drawSkills(ctx, w); this.drawTouchControls(ctx); }
+        else if (this.state === 'paused') this.drawPause(ctx, w, h);
+        else if (this.state === 'gameover') this.drawGameOver(ctx, w, h);
+      }
+
+      drawMenu(ctx, w, h) {
+        const ts = clamp(Math.round(Math.min(w * 0.075, h * 0.085)), 24, 54);
+        const ss = clamp(Math.round(Math.min(w * 0.042, h * 0.045)), 15, 22);
+        const bs = clamp(Math.round(Math.min(w * 0.036, h * 0.034)), 13, 17);
+        const lg = Math.max(20, Math.min(28, h * 0.052)), y0 = h * 0.43;
+        ctx.save();
+        this._txt(ctx, 'NEON ROCK BLASTER', w * 0.5, h * 0.19, 'bold ' + ts + 'px sans-serif', '#00f5ff', 20, 'center', w - 32);
+        this._txt(ctx, 'Điểm cao nhất: ' + this.storage.best, w * 0.5, h * 0.30, 'bold ' + ss + 'px sans-serif', '#ffea00', 10, 'center', w - 32);
+        this._txt(ctx, 'Xoay: ←/→ hoặc A/D   |   Đẩy: ↑ hoặc W   |   Bắn: Space', w * 0.5, y0, bs + 'px sans-serif', '#e0f7ff', 0, 'center', w - 28);
+        this._txt(ctx, 'Blink (Shift): Lướt 220px   |   Hyperspace (X): Dịch chuyển an toàn', w * 0.5, y0 + lg, bs + 'px sans-serif', '#7cf7ff', 0, 'center', w - 28);
+        this._txt(ctx, 'Chuột: Giữ trái ngắm & bắn, phải để đẩy  |  Cảm ứng: Nút ảo góc dưới', w * 0.5, y0 + lg * 2, bs + 'px sans-serif', '#d6b4ff', 0, 'center', w - 28);
+        this._txt(ctx, 'P: Tạm dừng   |   M: Tắt/Bật âm thanh', w * 0.5, y0 + lg * 3, bs + 'px sans-serif', '#9aa8b8', 0, 'center', w - 28);
+        ctx.globalAlpha = 0.65 + 0.35 * Math.sin(this.elapsed * 4);
+        this._txt(ctx, 'Nhấn Enter hoặc chạm/bấm để bắt đầu', w * 0.5, h * 0.83, 'bold ' + (ss + 1) + 'px sans-serif', '#ff2a95', 14, 'center', w - 28);
+        ctx.restore();
+      }
+
+      drawHUD(ctx, w) {
+        const fs = w < 420 ? 15 : 18;
+        ctx.save();
+        this._txt(ctx, 'Điểm: ' + this.score, 16, 22, 'bold ' + (fs + 2) + 'px sans-serif', '#ffea00', 8, 'left', Math.max(80, w * 0.42));
+        this._txt(ctx, 'Đợt ' + this.wave, 16, 48, 'bold ' + fs + 'px sans-serif', '#b829ff', 8, 'left');
+        const maxIc = Math.min(this.lives, 6);
+        for (let i = 0; i < maxIc; i++) Ship.drawTri(ctx, 25 + i * 22, 74, -Math.PI * 0.5, 8, '#00f5ff', 0.95, 6);
+        if (this.lives > 6) this._txt(ctx, '+' + (this.lives - 6), 25 + 6 * 22, 74, 'bold 14px sans-serif', '#00f5ff', 0, 'left');
+        let by = 96;
+        if (this.ship.shield > 0) { this._txt(ctx, 'Khiên: ' + Math.ceil(this.ship.shield) + 's', 16, by, 'bold 14px sans-serif', '#2998ff', 0, 'left'); by += 20; }
+        if (this.ship.triple > 0) this._txt(ctx, '3 Tia: ' + Math.ceil(this.ship.triple) + 's', 16, by, 'bold 14px sans-serif', '#ff8c00', 0, 'left');
+        if (w >= 320) {
+          this._txt(ctx, 'Cao nhất: ' + this.storage.best, w - 104, 28, 'bold ' + (fs - 1) + 'px sans-serif', '#cccccc', 0, 'right', Math.max(70, w - 230));
+        }
+        ctx.restore();
+        this.drawMuteBtn(ctx);
+        if (this.state === 'playing' || this.state === 'paused') this.drawPauseBtn(ctx);
+      }
+
+      drawMuteBtn(ctx) {
+        const b = this.input.btns.mute, muted = !this.sound.isEnabled(), c = muted ? '#ff2a95' : '#00f5ff';
+        ctx.save(); ctx.strokeStyle = c; ctx.lineWidth = 1.8; ctx.globalAlpha = 0.85; ctx.shadowColor = c; ctx.shadowBlur = 8;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+        this._txt(ctx, muted ? 'M✕' : 'M♪', b.x, b.y + 1, 'bold 13px sans-serif', c, 0, 'center');
+        ctx.restore();
+      }
+
+      drawPauseBtn(ctx) {
+        const b = this.input.btns.pause, c = this.state === 'paused' ? '#ffea00' : '#00f5ff';
+        ctx.save(); ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 1.8; ctx.globalAlpha = 0.85; ctx.shadowColor = c; ctx.shadowBlur = 8;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
+        if (this.state === 'paused') {
+          ctx.beginPath(); ctx.moveTo(b.x - 4, b.y - 6); ctx.lineTo(b.x + 7, b.y); ctx.lineTo(b.x - 4, b.y + 6); ctx.closePath(); ctx.fill();
+        } else { ctx.fillRect(b.x - 5, b.y - 6, 3.5, 12); ctx.fillRect(b.x + 1.5, b.y - 6, 3.5, 12); }
+        ctx.restore();
+      }
+
+      drawSkills(ctx, w) {
+        const r = this.input.hud.r, cy = this.input.hud.y, ig = 7, gg = 16;
+        const b1 = w * 0.5 - (r * 6 + ig + gg) * 0.5 + r, b2 = b1 + r * 2 + ig, hx = b2 + r * 2 + gg;
+        for (let i = 0; i < 2; i++) {
+          const cx = i === 0 ? b1 : b2;
+          if (i < this.ship.blinkCharges) this._skillReady(ctx, cx, cy, r, '#00f5ff');
+          else if (i === this.ship.blinkCharges) this._skillCd(ctx, cx, cy, r, '#00f5ff', this.ship.blinkTimer / CONFIG.BLINK_CD, Math.ceil(CONFIG.BLINK_CD - this.ship.blinkTimer));
+          else this._skillWait(ctx, cx, cy, r, '#00f5ff');
+        }
+        if (this.ship.hyperCharges >= CONFIG.HYPER_MAX) this._skillReady(ctx, hx, cy, r, '#b829ff');
+        else this._skillCd(ctx, hx, cy, r, '#b829ff', this.ship.hyperTimer / CONFIG.HYPER_CD, Math.ceil(CONFIG.HYPER_CD - this.ship.hyperTimer));
+        if (this.input.showKeyHints) {
+          ctx.save();
+          this._txt(ctx, 'Shift', (b1 + b2) * 0.5, cy + r + 11, 'bold 12px sans-serif', '#9beeff', 0, 'center');
+          this._txt(ctx, 'X', hx, cy + r + 11, 'bold 12px sans-serif', '#deb3ff', 0, 'center');
+          ctx.restore();
+        }
+      }
+      _skillReady(ctx, x, y, r, c) {
+        ctx.save(); ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 12;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; ctx.restore();
+      }
+      _skillCd(ctx, x, y, r, c, pct, sec) {
+        const p = clamp(pct, 0, 1);
+        ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (p > 0.01) {
+          ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.shadowColor = c; ctx.shadowBlur = 10;
+          ctx.beginPath(); ctx.arc(x, y, r, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * p); ctx.stroke(); ctx.shadowBlur = 0;
+        }
+        this._txt(ctx, String(sec), x, y + 1, 'bold ' + Math.max(11, Math.round(r * 0.72)) + 'px sans-serif', '#ffffff', 0, 'center');
+        ctx.restore();
+      }
+      _skillWait(ctx, x, y, r, c) {
+        ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.strokeStyle = c; ctx.globalAlpha = 0.28; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore();
+      }
+
+      drawTouchControls(ctx) {
+        const b = this.input.btns;
+        this._ctrlBtn(ctx, b.left, '#00f5ff', this.input.vLeft, '◀', 20);
+        this._ctrlBtn(ctx, b.right, '#00f5ff', this.input.vRight, '▶', 20);
+        this._ctrlBtn(ctx, b.thrust, '#00f5ff', this.input.vThrust, '▲', 20);
+        this._ctrlBtn(ctx, b.shoot, '#ffea00', this.input.vShoot, 'BẮN', 15);
+        this._ctrlBtn(ctx, b.blink, this.ship.blinkCharges > 0 ? '#00f5ff' : '#4a6b73', this.input.vBlink, 'BLINK', 13);
+        this._ctrlBtn(ctx, b.hyper, this.ship.hyperCharges > 0 ? '#b829ff' : '#583b6e', this.input.vHyper, 'HYPER', 13);
+      }
+      _ctrlBtn(ctx, b, c, on, lbl, fs) {
+        ctx.save(); ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = on ? 3 : 2;
+        ctx.globalAlpha = on ? 0.92 : 0.42; ctx.shadowColor = c; ctx.shadowBlur = on ? 16 : 6;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+        if (on) { ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 0.95; }
+        this._txt(ctx, lbl, b.x, b.y + 1, 'bold ' + fs + 'px sans-serif', c, 0, 'center');
+        ctx.restore();
+      }
+
+      drawPause(ctx, w, h) {
+        ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, 0, w, h);
+        const ts = clamp(Math.round(Math.min(w, h) * 0.085), 26, 48);
+        this._txt(ctx, 'TẠM DỪNG', w * 0.5, h * 0.44, 'bold ' + ts + 'px sans-serif', '#ffea00', 16, 'center', w - 32);
+        this._txt(ctx, 'Nhấn P hoặc chạm/bấm để tiếp tục', w * 0.5, h * 0.56, 'bold 18px sans-serif', '#00f5ff', 0, 'center', w - 32);
+        ctx.restore();
+      }
+
+      drawGameOver(ctx, w, h) {
+        ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.74)'; ctx.fillRect(0, 0, w, h);
+        const ts = clamp(Math.round(Math.min(w, h) * 0.09), 28, 52), ss = clamp(Math.round(Math.min(w, h) * 0.048), 18, 26);
+        this._txt(ctx, 'GAME OVER', w * 0.5, h * 0.30, 'bold ' + ts + 'px sans-serif', '#ff2a95', 20, 'center', w - 32);
+        this._txt(ctx, 'Điểm của bạn: ' + Math.floor(this.score), w * 0.5, h * 0.45, 'bold ' + ss + 'px sans-serif', '#ffea00', 10, 'center', w - 32);
+        this._txt(ctx, 'Điểm cao nhất: ' + this.storage.best, w * 0.5, h * 0.55, 'bold ' + ss + 'px sans-serif', '#00f5ff', 10, 'center', w - 32);
+        if (this.newRecord) this._txt(ctx, 'KỶ LỤC MỚI!', w * 0.5, h * 0.64, 'bold ' + Math.max(16, ss - 2) + 'px sans-serif', '#00ff66', 10, 'center', w - 32);
+        ctx.globalAlpha = 0.65 + 0.35 * Math.sin(this.elapsed * 4);
+        this._txt(ctx, 'Nhấn Enter hoặc chạm/bấm để chơi lại', w * 0.5, h * 0.77, 'bold ' + Math.max(17, ss - 1) + 'px sans-serif', '#ffffff', 12, 'center', w - 32);
+        ctx.restore();
+      }
+    }
+
+    // Khởi động theo đúng trình tự YouTube Playables SDK
+    async function initGame() {
+      const game = new Game(document.getElementById('gameCanvas'));
+      try {
+        YTWrapper.onPause(() => game.handleSdkPause());
+        YTWrapper.onResume(() => game.handleSdkResume());
+        game.sound.setSdkAudio(YTWrapper.isAudioEnabled());
+        YTWrapper.onAudioEnabledChange((on) => game.sound.setSdkAudio(on));
+
+        game.resize();
+        game.render();
+        YTWrapper.firstFrameReady();
+
+        await game.storage.load();
+        game.state = 'menu';
+        game.render();
+        YTWrapper.gameReady();
+
+        if (!game.sdkPaused) game.startLoop();
+      } catch (err) {
+        YTWrapper.logError();
+        YTWrapper.firstFrameReady();
+        game.state = 'menu';
+        game.render();
+        YTWrapper.gameReady();
+        if (!game.sdkPaused) game.startLoop();
+      }
+    }
+
+    initGame();
+  </script>
 </body>
 </html>
